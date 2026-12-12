@@ -1,43 +1,161 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="stylesheet" href="/src/styles.css" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tauri App</title>
-    <script type="module" src="/src/main.ts" defer></script>
-  </head>
-
-  <body>
-    <main class="container">
-      <h1>Welcome to Tauri</h1>
-
-      <div class="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/src/assets/vite.svg" class="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img
-            src="/src/assets/tauri.svg"
-            class="logo tauri"
-            alt="Tauri logo"
-          />
-        </a>
-        <a href="https://www.typescriptlang.org/docs" target="_blank">
-          <img
-            src="/src/assets/typescript.svg"
-            class="logo typescript"
-            alt="typescript logo"
-          />
-        </a>
-      </div>
-      <p>Click on the Tauri logo to learn more about the framework</p>
-
-      <form class="row" id="greet-form">
-        <input id="greet-input" placeholder="Enter a name..." />
-        <button type="submit">Greet</button>
-      </form>
-      <p id="greet-msg"></p>
-    </main>
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Stone Pairs</title>
+<style>
+html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#232a18;touch-action:none;
+-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{display:block;touch-action:none}
+#fsBtn{position:fixed;top:6px;right:6px;z-index:99;width:42px;height:30px;
+background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.65);border:1px solid rgba(255,255,255,0.22);
+border-radius:8px;font-size:15px;line-height:1;padding:0;touch-action:none;-webkit-tap-highlight-color:transparent}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<button id="fsBtn" aria-label="Fullscreen">&#9974;</button>
+<script>
+(function(){var b=document.getElementById('fsBtn'),last=0;function toggle(){var now=Date.now();if(now-last<500)return;last=now;try{if(!document.fullscreenElement&&!document.webkitFullscreenElement){var el=document.documentElement;var fn=el.requestFullscreen||el.webkitRequestFullscreen;if(fn){var p=fn.call(el);if(p&&p.catch)p.catch(function(){});}}else{var ex=document.exitFullscreen||document.webkitExitFullscreen;if(ex)ex.call(document);}setTimeout(function(){window.dispatchEvent(new Event('resize'));},120);}catch(e){}}b.addEventListener('pointerdown',function(e){e.stopPropagation();toggle();});b.addEventListener('touchstart',function(e){e.stopPropagation();},{passive:false});b.addEventListener('click',function(e){e.stopPropagation();});document.addEventListener('fullscreenchange',function(){setTimeout(function(){window.dispatchEvent(new Event('resize'));},150);});window.__lw=document.documentElement.clientWidth||window.innerWidth;window.__lh=document.documentElement.clientHeight||window.innerHeight;setInterval(function(){var cw=document.documentElement.clientWidth,ch=document.documentElement.clientHeight;var cv=document.querySelector('canvas');var stale=cv&&(cv.clientWidth!==cw||cv.clientHeight!==ch);if(stale||(cw&&cw!==window.__lw)||(ch&&ch!==window.__lh)){window.__lw=cw||window.innerWidth;window.__lh=ch||window.innerHeight;try{window.dispatchEvent(new Event('resize'));}catch(e){}}},250);if(window.visualViewport)window.visualViewport.addEventListener('resize',function(){window.dispatchEvent(new Event('resize'));});
+})();
+</script>
+<script>
+(function(){
+'use strict';
+/* Stone Pairs - flip river stones to find the matching symbol pairs.
+   Match all six pairs to win. */
+var cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+var W=390,H=844,DPR=1,phase='start',winT=0,clock=0,level=1,score=0,best=0,msg='',msgT=0,lastInput=0;
+var AC=null;
+function snd(t){try{if(!AC)AC=new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();var o=AC.createOscillator(),g=AC.createGain();o.connect(g);g.connect(AC.destination);var n=AC.currentTime;if(t==='flip'){o.frequency.setValueAtTime(360,n);o.frequency.exponentialRampToValueAtTime(520,n+0.09);g.gain.setValueAtTime(0.05,n);g.gain.exponentialRampToValueAtTime(0.001,n+0.12);o.start(n);o.stop(n+0.13);}else if(t==='match'){o.frequency.setValueAtTime(600,n);o.frequency.setValueAtTime(900,n+0.1);g.gain.setValueAtTime(0.07,n);g.gain.exponentialRampToValueAtTime(0.001,n+0.22);o.start(n);o.stop(n+0.23);}else if(t==='fan'){o.frequency.setValueAtTime(523,n);o.frequency.setValueAtTime(659,n+0.09);o.frequency.setValueAtTime(784,n+0.18);g.gain.setValueAtTime(0.08,n);g.gain.exponentialRampToValueAtTime(0.001,n+0.5);o.start(n);o.stop(n+0.5);}}catch(e){}}
+function vib(ms){try{if(navigator.vibrate)navigator.vibrate(ms);}catch(e){}}
+var SYM=['\u2665','\u25b2','\u25a0','\u25cf','\u2726','\u25c6'];
+var COL=['#e0567a','#69db7c','#4dabf7','#ffd43b','#c78aff','#f2a03d'];
+var stones=[],flipped=[],matched=0,lockT=0,done=[];
+var gx0=0,gy0=0,cellW=0,cellH=0,COLS=4,ROWSN=3;
+function computeLayout(){cellW=Math.floor((W-56)/COLS);cellH=Math.floor(cellW*1.05);gx0=Math.round((W-cellW*COLS)/2);gy0=Math.round(H*0.3);}
+function genLevel(){
+  computeLayout();
+  var pool=[];
+  for(var i=0;i<6;i++){pool.push(i);pool.push(i);}
+  for(var k=pool.length-1;k>0;k--){var j=Math.floor(Math.random()*(k+1));var t=pool[k];pool[k]=pool[j];pool[j]=t;}
+  stones=pool.slice();
+  done=[];for(var d2=0;d2<pool.length;d2++)done.push(false);
+  flipped=[];matched=0;lockT=0;
+  msg='LEVEL '+level;msgT=1.1;
+}
+function newGame(){level=1;score=0;genLevel();}
+function saveBest(){if(score>best){best=score;try{localStorage.setItem('stonepairs_best',String(best));}catch(e){}}}
+function stoneAt(x,y){
+  for(var r=0;r<ROWSN;r++)for(var c=0;c<COLS;c++){
+    var sx=gx0+c*cellW+cellW/2,sy=gy0+r*cellH+cellH/2;
+    if(Math.hypot(sx-x,sy-y)<cellW*0.48){
+      var idx=r*COLS+c;
+      if(stones[idx]>=0&&!done[idx])return idx;
+    }
+  }
+  return -1;
+}
+function tapStone(x,y){
+  if(phase==='start'){phase='play';newGame();return;}
+  if(phase!=='play'||winT>0)return;
+  if(lockT>0)return;
+  var idx=stoneAt(x,y);
+  if(idx<0)return;
+  for(var f=0;f<flipped.length;f++)if(flipped[f]===idx)return;
+  if(flipped.length>=2)return;
+  flipped.push(idx);snd('flip');vib(8);
+  if(flipped.length===2){
+    var a=flipped[0],b=flipped[1];
+    if(stones[a]===stones[b]){
+      matched++;score+=30;saveBest();snd('match');vib(25);
+      done[a]=true;done[b]=true;flipped=[];
+      msg='Pair found! +30';msgT=0.9;
+      if(matched>=6){var pts=80+level*20;score+=pts;saveBest();snd('fan');vib(45);msg='All pairs found!  +'+pts;msgT=1.5;winT=1.9;}
+    }else{
+      score=Math.max(0,score-5);snd('flip');
+      lockT=0.65;
+    }
+  }
+}
+function update(dt){
+  if(msgT>0)msgT-=dt;
+  if(phase!=='play')return;
+  if(winT>0){winT-=dt;if(winT<=0){winT=0;level++;genLevel();}return;}
+  if(lockT>0){lockT-=dt;if(lockT<=0)flipped=[];}
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  var g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#232a18');g.addColorStop(0.6,'#1c2412');g.addColorStop(1,'#141a0c');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  for(var l2=0;l2<6;l2++){var lx=(l2*97+30)%W,ly=90+((l2*61)%500);
+    ctx.strokeStyle='rgba(120,160,90,0.14)';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(lx-14,ly);ctx.quadraticCurveTo(lx,ly-10,lx+16,ly);ctx.stroke();}
+  if(phase==='start'){drawStart();return;}
+  drawHUD();
+  for(var r=0;r<ROWSN;r++)for(var c=0;c<COLS;c++){
+    var idx=r*COLS+c,v=stones[idx];
+    var sx=gx0+c*cellW+cellW/2,sy=gy0+r*cellH+cellH/2;
+    if(done[idx]){
+      ctx.fillStyle='rgba(120,220,140,0.16)';
+      ctx.beginPath();ctx.ellipse(sx,sy,cellW*0.44,cellW*0.4,0,0,6.283);ctx.fill();
+      ctx.globalAlpha=0.7;ctx.fillStyle=COL[v];
+      ctx.font='bold 22px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(SYM[v],sx,sy);
+      ctx.globalAlpha=1;
+      continue;
+    }
+    var isUp=flipped.indexOf(idx)>=0;
+    if(isUp){
+      var ci=stones[idx];
+      ctx.fillStyle='rgba(255,255,255,0.92)';
+      ctx.beginPath();ctx.ellipse(sx,sy,cellW*0.44,cellW*0.4,0,0,6.283);ctx.fill();
+      ctx.fillStyle=COL[ci];
+      ctx.font='bold 26px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(SYM[ci],sx,sy+1);
+    }else{
+      ctx.fillStyle='#3c4428';
+      ctx.shadowColor='rgba(0,0,0,0.35)';ctx.shadowBlur=6;
+      ctx.beginPath();ctx.ellipse(sx,sy,cellW*0.44,cellW*0.4,0,0,6.283);ctx.fill();
+      ctx.shadowBlur=0;
+      ctx.fillStyle='rgba(255,255,255,0.12)';
+      ctx.beginPath();ctx.ellipse(sx-cellW*0.12,sy-cellW*0.14,cellW*0.16,cellW*0.12,-0.4,0,6.283);ctx.fill();
+    }
+  }
+  if(lockT>0){ctx.fillStyle='rgba(35,42,24,0.45)';ctx.fillRect(0,0,W,H);}
+  if(msgT>0&&msg){ctx.globalAlpha=Math.min(1,msgT*2);ctx.fillStyle='#ffd43b';ctx.font='bold 16px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(msg,W/2,92);ctx.globalAlpha=1;}
+  if(winT>0){ctx.fillStyle='rgba(35,42,24,0.6)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#ffd43b';ctx.font='bold 34px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('All pairs found!',W/2,H*0.4);}
+}
+function drawHUD(){
+  ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillStyle='#eef2d8';ctx.font='bold 19px system-ui,sans-serif';ctx.fillText('LV '+level,16,32);
+  ctx.font='12px system-ui,sans-serif';ctx.fillStyle='rgba(238,242,216,0.75)';ctx.fillText('SCORE '+score,16,54);
+  ctx.textAlign='right';ctx.fillText('BEST '+best,W-64,54);
+  ctx.textAlign='center';ctx.fillStyle='#ffd43b';ctx.font='bold 15px system-ui,sans-serif';ctx.fillText('Pairs '+matched+'/6',W/2,32);
+}
+function drawStart(){
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillStyle='#eef2d8';ctx.font='bold 42px system-ui,sans-serif';ctx.fillText('Stone Pairs',W/2,H*0.2);
+  ctx.fillStyle='rgba(238,242,216,0.9)';ctx.font='16px system-ui,sans-serif';
+  ctx.fillText('Flip river stones to reveal symbols',W/2,H*0.2+56);
+  ctx.fillText('Find the six matching pairs',W/2,H*0.2+84);
+  ctx.fillText('Wrong pair flips back after a moment',W/2,H*0.2+112);
+  ctx.globalAlpha=0.5+0.5*Math.sin(clock*3);ctx.fillStyle='#ffd43b';ctx.font='bold 22px system-ui,sans-serif';
+  ctx.fillText('Tap to Start',W/2,H*0.6);ctx.globalAlpha=1;
+}
+var last=0;
+function frame(ts){var dt=(ts-last)/1000;if(!(dt>0)||dt>0.05)dt=0.016;last=ts;clock+=dt;try{update(dt);draw();}catch(e){}requestAnimationFrame(frame);}
+function resize(){W=window.innerWidth||W;H=window.innerHeight||H;DPR=Math.min(2,window.devicePixelRatio||1);cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);cv.style.width=W+'px';cv.style.height=H+'px';ctx.setTransform(DPR,0,0,DPR,0,0);computeLayout();}
+window.addEventListener('resize',resize);window.addEventListener('orientationchange',function(){setTimeout(resize,120);});
+window.addEventListener('touchstart',function(e){if(e.cancelable)e.preventDefault();var t=e.changedTouches[0];tapStone(t.clientX,t.clientY);},{passive:false});
+window.addEventListener('touchend',function(e){if(e.cancelable)e.preventDefault();},{passive:false});
+window.addEventListener('mousedown',function(e){tapStone(e.clientX,e.clientY);});
+try{best=parseInt(localStorage.getItem('stonepairs_best')||'0',10)||0;}catch(e){best=0;}
+resize();newGame();phase='start';requestAnimationFrame(frame);
+var api={state:function(){return {phase:phase,level:level,score:score,best:best,winT:winT,msg:msg,stones:stones.slice(),done:done.slice(),flipped:flipped.slice(),matched:matched};},tapStone:tapStone,newGame:newGame,tick:function(dt){clock+=dt;update(dt);}};
+if(typeof window!=='undefined')window.__stonepairs=api;
+})();
+</script>
+</body>
 </html>
